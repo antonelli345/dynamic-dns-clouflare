@@ -1,106 +1,69 @@
 # 🌐 Dynamic DNS Updater for Cloudflare
 
-Atualize automaticamente seu IP público no Cloudflare, perfeito para conexões residenciais com IP dinâmico. Ideal para manter seu domínio sempre apontando pro IP correto, mesmo com mudanças!
+Mantém registros DNS do tipo **A** na Cloudflare apontando para o seu IP público atual. Útil para conexões residenciais com IP dinâmico.
 
----
+## ✨ Como funciona
 
-## ✨ Funcionalidades
-
-- 🔍 Descobre seu IP público
-- 🔄 Atualiza automaticamente o registro DNS tipo "A" no Cloudflare
-- 🛡 Verifica se o `DNS_RECORD_ID` está correto e sugere valores válidos se necessário
-- 🖥 Ideal para rodar via `crontab` no Linux
-- ⚙️ Uso simples com variáveis de ambiente
-
----
+- Descobre o IP público consultando até 3 provedores (ipify, icanhazip, AWS), com validação de que é um IPv4 público.
+- Quando o IP muda, atualiza **todos** os registros A configurados (inclusive nomes duplicados).
+- Guarda o último IP em disco (escrita atômica) e só chama a API da Cloudflare quando algo muda.
+- A cada `RECONCILE_INTERVAL` (1h por padrão) confere o DNS mesmo sem mudança de IP, corrigindo alterações feitas à mão no painel.
+- Se algo falha, tenta de novo mais rápido (`RETRY_INTERVAL`).
+- Opcional: health check periódico de URLs (qualquer resposta ≥ 400 ou erro de rede conta como falha e é registrado no log).
+- Encerra de forma limpa com `SIGTERM`/`Ctrl+C`.
 
 ## ⚙️ Como usar
 
-### 1. Clone o projeto
+### 1. Instale as dependências
 
 ```bash
-git clone https://github.com/seuusuario/dynamic-dns-cloudflare.git
-cd dynamic-dns-cloudflare
-```
-
-### 2. Instale as dependências
-
-```bash
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3. Configure seu `.env` (baseado no `.env.example`)
-
-💡 Dica: Caso não saiba onde encontrar o DNS_RECORD_ID, foi incluído um script auxiliar chamado get_dns_record_id.py.
-Basta rodá-lo com sua API_TOKEN e ZONE_ID corretamente preenchidos no .env, e ele listará os IDs disponíveis para você copiar e colar. 👇
+### 2. Configure o `.env` (veja `.env.example`)
 
 ```dotenv
-API_TOKEN=sua_chave
-ZONE_ID=sua_zone_id
-DNS_RECORD_ID=seu_dns_id
-DNS_RECORD_NAME=example.com
+CF_API_TOKEN=seu_token
+CF_ZONE_ID=sua_zone_id
+CF_RECORDS=example.com,www.example.com
 ```
 
-### 4. Execute o script manualmente
+O token precisa da permissão **Zone → DNS → Edit** na zona. Os nomes antigos `API_TOKEN`, `ZONE_ID` e `DNS_RECORD_NAME` também são aceitos.
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `CF_API_TOKEN` | — | Token da API (obrigatória) |
+| `CF_ZONE_ID` | — | ID da zona (obrigatória) |
+| `CF_RECORDS` | — | Registros A, separados por vírgula (obrigatória) |
+| `CF_TTL` | manter o atual | Se definido, aplica este TTL a **todos** os registros ao atualizar o IP |
+| `CF_PROXIED` | manter o atual | Se definido (`true`/`false`), liga ou desliga o proxy de **todos** os registros ao atualizar o IP |
+| `STATE_FILE` | `~/.local/state/cloudflare-ddns/last_ip.json` | Onde guardar o último IP |
+| `CHECK_INTERVAL` | `120` | Segundos entre verificações |
+| `RETRY_INTERVAL` | `30` | Segundos até nova tentativa após falha |
+| `RECONCILE_INTERVAL` | `3600` | Segundos entre conferências forçadas do DNS (0 desativa) |
+| `HEALTHCHECK_URLS` | — | URLs para health check, separadas por vírgula |
+| `HEALTHCHECK_INTERVAL` | `300` | Segundos entre health checks |
+
+> Os registros A precisam **já existir** na zona; o programa atualiza, não cria.
+
+### 3. Execute
 
 ```bash
-python update_dns.py
+python -m src.main      # ou: python src/main.py
 ```
 
-### 5. (Opcional) Adicione no `crontab` para execução automática
+O programa roda continuamente. Para deixá-lo em segundo plano no Linux, use um serviço `systemd` (`Restart=always`, `ExecStart=/caminho/.venv/bin/python -m src.main`, `WorkingDirectory=/caminho/do/projeto`).
 
-Execute:
+## 📌 Melhorias futuras
 
-```bash
-crontab -e
-```
-
-E adicione:
-
-```bash
-*/10 * * * * cd /caminho/para/seu/script && /usr/bin/python3 update_dns.py >> cron.log 2>&1
-```
-
-#### 📌 Explicando:
-
-- `*/10 * * * *`: a cada 10 minutos  
-- `cd ... &&`: garante que o script será executado no diretório certo (pra ler o `.env` corretamente)  
-- `>> cron.log 2>&1`: salva a saída (stdout + stderr) no arquivo `cron.log`
-
----
-
-## 📌 Melhorias Futuras
-
-- [ ] **Notificações via WhatsApp**  
-  Enviar mensagens automáticas usando uma API como UltraMsg ou WhatsApp Cloud API:
-  - ✅ Enviar a cada 12h quando tudo estiver ok
-  - ❌ Enviar imediatamente caso a atualização falhe
-
-- [ ] **Evitar requisições desnecessárias**  
-  Verificar se o IP mudou antes de tentar atualizar o DNS
-
-- [ ] **Logs rotativos**  
-  Implementar rotação de logs para evitar arquivos gigantes
-
-- [ ] **Interface Web leve**  
-  Para exibir status atual, logs e hora da última atualização
-
-- [ ] **Versão em Docker**  
-  Facilitar o deploy com Docker e Docker Compose
-
----
-
-## 🧪 Testado em
-
-- ✅ Python 3.10+
-- ✅ Linux (Debian/Ubuntu)
-
----
+- [ ] Notificações (WhatsApp/Telegram) em caso de falha
+- [ ] Logs rotativos
+- [ ] Interface web leve de status
+- [ ] Versão em Docker
+- [ ] Suporte a IPv6 (registros AAAA)
 
 ## 📝 Licença
 
-MIT. Sinta-se à vontade para usar, modificar e compartilhar.  
-Pull Requests são bem-vindos! 😄
-
-> Projeto pessoal criado com 💡 para resolver uma dor real.  
-> Ideal pra quem hospeda sites ou serviços em casa com IP dinâmico.
+MIT.
