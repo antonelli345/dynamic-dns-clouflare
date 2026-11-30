@@ -1,2 +1,10 @@
-requests>=2.32,<3
-python-dotenv>=1.0
+# Versões fixas para toda instalação usar as mesmas bibliotecas testadas.
+# Ao atualizar uma delas, teste antes de publicar.
+python-dotenv==1.2.4
+requests==2.34.2
+
+# Dependências do requests
+certifi==2026.11.20
+charset-normalizer==3.5.3
+idna==3.20
+urllib3==2.8.0

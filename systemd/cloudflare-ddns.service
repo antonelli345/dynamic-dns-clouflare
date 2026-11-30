@@ -1,0 +1,85 @@
+# Instalado pelo systemd/install.sh em /etc/systemd/system/cloudflare-ddns.service.
+# Para personalizar sem perder as mudanças ao atualizar, use:
+#   sudo systemctl edit cloudflare-ddns
+
+[Unit]
+Description=Dynamic DNS da Cloudflare
+Documentation=https://github.com/antonelli345/dynamic-dns-clouflare
+# Espera a rede subir. Se ela cair depois, o próprio programa tenta de novo.
+Wants=network-online.target
+After=network-online.target
+# Desiste após 5 inícios em 10 minutos, para um erro de configuração não
+# reiniciar o serviço para sempre. Falhas de rede ou da API não encerram o programa.
+# Depois de corrigir o erro:
+#   sudo systemctl reset-failed cloudflare-ddns
+#   sudo systemctl restart cloudflare-ddns
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# Link para o .env do projeto, criado pelo install.sh. O systemd lê o arquivo como
+# root, antes de aplicar o isolamento, então o serviço não precisa de acesso a ele.
+EnvironmentFile=/etc/cloudflare-ddns.env
+# Mostra os logs na hora e não tenta gravar cache em /opt, que é somente leitura.
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+# Pasta do último IP: /var/lib/cloudflare-ddns, com acesso só para o serviço.
+StateDirectory=cloudflare-ddns
+StateDirectoryMode=0700
+
+# O "-m src.main" precisa rodar na pasta que contém src/.
+WorkingDirectory=/opt/cloudflare-ddns
+# O "env" define STATE_FILE por último (%S = /var/lib). Assim, o serviço ignora
+# o STATE_FILE do .env, que só vale ao rodar o programa manualmente.
+ExecStart=/usr/bin/env STATE_FILE=%S/cloudflare-ddns/last_ip.json /opt/cloudflare-ddns/.venv/bin/python -m src.main
+
+# Nome nos logs (sem isto, apareceria "env", por causa do ExecStart)
+SyslogIdentifier=cloudflare-ddns
+
+Restart=always
+RestartSec=30
+# Tempo para terminar o ciclo atual após o SIGTERM. Depois disso, o systemd força o fim.
+TimeoutStopSec=60
+
+# Usuário temporário e sem privilégios, criado pelo systemd
+DynamicUser=yes
+UMask=0077
+
+# Privilégios: nenhum
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+
+# Arquivos: sistema somente leitura (exceto StateDirectory e /tmp privado) e /home inacessível
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+# Kernel e sistema
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+# Rede: IPv4/IPv6. AF_UNIX e AF_NETLINK podem ser usados na resolução de nomes.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+# Só chamadas de sistema comuns a serviços. As demais retornam EPERM
+# em vez de encerrar o processo.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+# Inicia junto com o sistema
+WantedBy=multi-user.target

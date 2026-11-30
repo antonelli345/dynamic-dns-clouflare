@@ -10,6 +10,7 @@ Mantém registros DNS do tipo **A** na Cloudflare apontando para o seu IP públi
 - A cada `RECONCILE_INTERVAL` (1h por padrão) confere o DNS mesmo sem mudança de IP, corrigindo alterações feitas à mão no painel.
 - Se algo falha, tenta de novo mais rápido (`RETRY_INTERVAL`).
 - Opcional: health check periódico de URLs (qualquer resposta ≥ 400 ou erro de rede conta como falha e é registrado no log).
+- Usa só IPv4, inclusive nos health checks, para um IPv6 com problema não atrasar as atualizações.
 - Encerra de forma limpa com `SIGTERM`/`Ctrl+C`.
 
 ## ⚙️ Como usar
@@ -54,7 +55,57 @@ O token precisa da permissão **Zone → DNS → Edit** na zona. Os nomes antigo
 python -m src.main      # ou: python src/main.py
 ```
 
-O programa roda continuamente. Para deixá-lo em segundo plano no Linux, use um serviço `systemd` (`Restart=always`, `ExecStart=/caminho/.venv/bin/python -m src.main`, `WorkingDirectory=/caminho/do/projeto`).
+O programa roda continuamente enquanto o terminal estiver aberto. Para parar, use `Ctrl+C`.
+
+> ⚠️ Rode o programa na mesma rede do servidor e **sem VPN**. Caso contrário, o DNS pode passar a apontar para o IP errado.
+
+## 🐧 Rodar como serviço (Linux com systemd)
+
+A pasta `systemd/` instala o programa como um serviço que inicia com o sistema, reinicia após falhas e roda com um usuário sem privilégios.
+
+**Requisitos:** Linux com systemd, Python 3.10+ em `/usr/bin/python3` e o módulo `venv` (no Debian/Ubuntu, `sudo apt install python3-venv`).
+
+> Não clone o repositório em `/opt/cloudflare-ddns`: essa é a pasta de instalação. Se o script antigo (`update_ddns.py`) estiver no `crontab`, remova a tarefa antes.
+
+### Instalar
+
+Com o `.env` preenchido (passo 2 acima), rode na raiz do repositório:
+
+```bash
+sudo ./systemd/install.sh
+sudo journalctl -u cloudflare-ddns -f        # acompanhar os logs
+```
+
+Não é preciso criar o `.venv` antes: o instalador cria um ambiente próprio para o serviço.
+
+O serviço usa **o mesmo `.env` do projeto**, por um link em `/etc/cloudflare-ddns.env`. O instalador verifica o arquivo e o protege para que só o dono e o root possam ler. O código é copiado para `/opt/cloudflare-ddns`, e o último IP é salvo em `/var/lib/cloudflare-ddns` (o serviço ignora `STATE_FILE`).
+
+No `.env`, use `CHAVE=valor`, sem `export`, sem `${VAR}` e sem comentário na mesma linha. Se mover a pasta do projeto, rode o instalador de novo: o link aponta para o local antigo.
+
+### Usar no dia a dia
+
+```bash
+systemctl status cloudflare-ddns             # ver o status
+sudo systemctl restart cloudflare-ddns       # aplicar mudanças no .env
+git pull --ff-only && sudo ./systemd/install.sh   # atualizar o programa
+```
+
+Se a pasta do projeto for do root (por exemplo, em `/opt`), use também `sudo git pull --ff-only`. Para o servidor continuar igual ao GitHub, não edite o código direto nele: publique as mudanças e atualize com os comandos acima. O `requirements.txt` fixa as versões das bibliotecas, e o instalador usa essas mesmas versões.
+
+O serviço para de tentar após 5 inícios em 10 minutos, o que pode acontecer com um erro no `.env`. Depois de corrigir o problema, rode:
+
+```bash
+sudo systemctl reset-failed cloudflare-ddns
+sudo systemctl restart cloudflare-ddns
+```
+
+### Remover
+
+```bash
+sudo ./systemd/uninstall.sh
+```
+
+Remove o serviço, o código instalado e o último IP salvo. O projeto e o `.env` são mantidos. O script não altera o DNS nem revoga o token na Cloudflare.
 
 ## 📌 Melhorias futuras
 

@@ -3,6 +3,8 @@ import signal
 import sys
 from pathlib import Path
 
+from urllib3.util import connection
+
 ROOT = Path(__file__).resolve().parent.parent
 
 # Permite rodar tanto `python -m src.main` quanto `python src/main.py`.
@@ -28,10 +30,20 @@ def _load_dotenv() -> None:
     load_dotenv(ROOT / ".env", override=False)
 
 
+def _force_ipv4() -> None:
+    """Usa só IPv4 nas conexões HTTP.
+
+    O programa só atualiza registros A. Sem isto, se o IPv6 da rede não funcionar,
+    cada endereço IPv6 é tentado até o tempo limite antes de usar o IPv4.
+    """
+    connection.HAS_IPV6 = False
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     log = logging.getLogger(__name__)
     _load_dotenv()
+    _force_ipv4()
     try:
         monitor = Monitor(load_config())
     except Exception:
